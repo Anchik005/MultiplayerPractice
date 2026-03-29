@@ -1,19 +1,40 @@
 using Unity.Netcode;
 using UnityEngine;
 
+[RequireComponent(typeof(PlayerNetwork))]
 public class PlayerCombat : NetworkBehaviour
 {
-    [SerializeField] private PlayerNetwork _playerNetwork;
-    [SerializeField] private int _damage = 10;
-    [SerializeField] private float _attackRadius = 3f;
-    [SerializeField] private float _attackCooldown = 0.5f;
+    [Header("Shooting")]
+    [SerializeField] private GameObject _projectilePrefab;
+    [SerializeField] private Transform _firePoint;
+    [SerializeField] private float _shotCooldown = 0.4f;
+    [SerializeField] private int _maxAmmo = 10;
 
-    private float _lastAttackTime;
+    public NetworkVariable<int> Ammo = new(
+        0,
+        NetworkVariableReadPermission.Everyone,
+        NetworkVariableWritePermission.Server
+    );
+
+    private PlayerNetwork _playerNetwork;
+    private float _lastShotServerTime = -999f;
 
     private void Awake()
     {
-        if (_playerNetwork == null)
-            _playerNetwork = GetComponent<PlayerNetwork>();
+        _playerNetwork = GetComponent<PlayerNetwork>();
+    }
+
+    public override void OnNetworkSpawn()
+    {
+        _playerNetwork.IsAlive.OnValueChanged += OnIsAliveChanged;
+
+        if (IsServer)
+            Ammo.Value = _maxAmmo;
+    }
+
+    public override void OnNetworkDespawn()
+    {
+        _playerNetwork.IsAlive.OnValueChanged -= OnIsAliveChanged;
     }
 
     private void Update()
@@ -21,67 +42,64 @@ public class PlayerCombat : NetworkBehaviour
         if (!IsOwner)
             return;
 
-        if (Input.GetKeyDown(KeyCode.F) && Time.time >= _lastAttackTime + _attackCooldown)
+        if (_playerNetwork != null && !_playerNetwork.IsAlive.Value)
+            return;
+
+        if (Input.GetKeyDown(KeyCode.Space))
         {
-            TryAttackNearestTarget();
-            _lastAttackTime = Time.time;
+            if (_firePoint == null)
+                return;
+
+            ShootServerRpc(_firePoint.position, _firePoint.forward);
         }
     }
 
-    private void TryAttackNearestTarget()
+    private void OnIsAliveChanged(bool previous, bool next)
     {
-        PlayerNetwork[] allPlayers = FindObjectsByType<PlayerNetwork>(FindObjectsSortMode.None);
+        if (!IsServer)
+            return;
 
-        PlayerNetwork bestTarget = null;
-        float bestDistance = float.MaxValue;
-
-        foreach (PlayerNetwork player in allPlayers)
-        {
-            if (player == null)
-                continue;
-
-            if (player.NetworkObjectId == NetworkObjectId)
-                continue;
-
-            float distance = Vector3.Distance(transform.position, player.transform.position);
-
-            if (distance <= _attackRadius && distance < bestDistance)
-            {
-                bestDistance = distance;
-                bestTarget = player;
-            }
-        }
-
-        if (bestTarget != null)
-        {
-            Debug.Log($"[Combat] Target found: {bestTarget.name}, distance={bestDistance}");
-            DealDamageServerRpc(bestTarget.NetworkObjectId, _damage);
-        }
-        else
-        {
-            Debug.Log("[Combat] No target in attack radius");
-        }
+        if (!previous && next)
+            Ammo.Value = _maxAmmo;
     }
 
     [ServerRpc]
-    private void DealDamageServerRpc(ulong targetObjectId, int damage)
+    private void ShootServerRpc(Vector3 position, Vector3 direction, ServerRpcParams rpcParams = default)
     {
-        if (damage <= 0)
+        if (rpcParams.Receive.SenderClientId != OwnerClientId)
             return;
 
-        if (!NetworkManager.SpawnManager.SpawnedObjects.TryGetValue(targetObjectId, out NetworkObject targetObject))
+        if (_playerNetwork == null || !_playerNetwork.IsAlive.Value)
             return;
 
-        PlayerNetwork targetPlayer = targetObject.GetComponent<PlayerNetwork>();
-        if (targetPlayer == null)
+        if (_projectilePrefab == null)
             return;
 
-        if (targetPlayer.NetworkObjectId == NetworkObjectId)
+        if (Ammo.Value <= 0)
             return;
 
-        int nextHp = Mathf.Max(0, targetPlayer.HP.Value - damage);
-        targetPlayer.HP.Value = nextHp;
+        if (Time.time < _lastShotServerTime + _shotCooldown)
+            return;
 
-        Debug.Log($"[Combat][Server] Damage applied. New HP: {nextHp}");
+        _lastShotServerTime = Time.time;
+        Ammo.Value--;
+
+        Vector3 safeDir = direction.sqrMagnitude > 0.0001f ? direction.normalized : transform.forward;
+        Vector3 spawnPosition = position + safeDir * 1.2f;
+
+        GameObject projectileObject = Instantiate(
+            _projectilePrefab,
+            spawnPosition,
+            Quaternion.LookRotation(safeDir)
+        );
+
+        NetworkObject projectileNetworkObject = projectileObject.GetComponent<NetworkObject>();
+        if (projectileNetworkObject == null)
+        {
+            Destroy(projectileObject);
+            return;
+        }
+
+        projectileNetworkObject.SpawnWithOwnership(OwnerClientId);
     }
 }
