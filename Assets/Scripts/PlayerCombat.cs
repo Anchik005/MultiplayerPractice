@@ -1,4 +1,6 @@
-using Unity.Netcode;
+using System;
+using FishNet.Object;
+using FishNet.Object.Synchronizing;
 using UnityEngine;
 
 [RequireComponent(typeof(PlayerNetwork))]
@@ -10,11 +12,9 @@ public class PlayerCombat : NetworkBehaviour
     [SerializeField] private float _shotCooldown = 0.4f;
     [SerializeField] private int _maxAmmo = 10;
 
-    public NetworkVariable<int> Ammo = new(
-        0,
-        NetworkVariableReadPermission.Everyone,
-        NetworkVariableWritePermission.Server
-    );
+    public readonly SyncVar<int> Ammo = new SyncVar<int>(0);
+
+    public event Action<int> AmmoChanged;
 
     private PlayerNetwork _playerNetwork;
     private float _lastShotServerTime = -999f;
@@ -22,24 +22,38 @@ public class PlayerCombat : NetworkBehaviour
     private void Awake()
     {
         _playerNetwork = GetComponent<PlayerNetwork>();
+        Ammo.OnChange += OnAmmoSyncChanged;
     }
 
-    public override void OnNetworkSpawn()
+    private void OnDestroy()
     {
-        _playerNetwork.IsAlive.OnValueChanged += OnIsAliveChanged;
+        Ammo.OnChange -= OnAmmoSyncChanged;
+    }
 
-        if (IsServer)
+    public override void OnStartNetwork()
+    {
+        base.OnStartNetwork();
+
+        if (base.IsServerInitialized)
             Ammo.Value = _maxAmmo;
+
+        if (_playerNetwork != null)
+            _playerNetwork.AliveChanged += OnAliveChanged;
+
+        AmmoChanged?.Invoke(Ammo.Value);
     }
 
-    public override void OnNetworkDespawn()
+    public override void OnStopNetwork()
     {
-        _playerNetwork.IsAlive.OnValueChanged -= OnIsAliveChanged;
+        base.OnStopNetwork();
+
+        if (_playerNetwork != null)
+            _playerNetwork.AliveChanged -= OnAliveChanged;
     }
 
     private void Update()
     {
-        if (!IsOwner)
+        if (!base.IsOwner)
             return;
 
         if (_playerNetwork != null && !_playerNetwork.IsAlive.Value)
@@ -54,21 +68,23 @@ public class PlayerCombat : NetworkBehaviour
         }
     }
 
-    private void OnIsAliveChanged(bool previous, bool next)
+    private void OnAmmoSyncChanged(int oldValue, int newValue, bool asServer)
     {
-        if (!IsServer)
+        AmmoChanged?.Invoke(newValue);
+    }
+
+    private void OnAliveChanged(bool alive)
+    {
+        if (!base.IsServerInitialized)
             return;
 
-        if (!previous && next)
+        if (alive)
             Ammo.Value = _maxAmmo;
     }
 
     [ServerRpc]
-    private void ShootServerRpc(Vector3 position, Vector3 direction, ServerRpcParams rpcParams = default)
+    private void ShootServerRpc(Vector3 position, Vector3 direction)
     {
-        if (rpcParams.Receive.SenderClientId != OwnerClientId)
-            return;
-
         if (_playerNetwork == null || !_playerNetwork.IsAlive.Value)
             return;
 
@@ -84,7 +100,10 @@ public class PlayerCombat : NetworkBehaviour
         _lastShotServerTime = Time.time;
         Ammo.Value--;
 
-        Vector3 safeDir = direction.sqrMagnitude > 0.0001f ? direction.normalized : transform.forward;
+        Vector3 safeDir = direction.sqrMagnitude > 0.0001f
+            ? direction.normalized
+            : transform.forward;
+
         Vector3 spawnPosition = position + safeDir * 1.2f;
 
         GameObject projectileObject = Instantiate(
@@ -93,13 +112,6 @@ public class PlayerCombat : NetworkBehaviour
             Quaternion.LookRotation(safeDir)
         );
 
-        NetworkObject projectileNetworkObject = projectileObject.GetComponent<NetworkObject>();
-        if (projectileNetworkObject == null)
-        {
-            Destroy(projectileObject);
-            return;
-        }
-
-        projectileNetworkObject.SpawnWithOwnership(OwnerClientId);
+        ServerManager.Spawn(projectileObject, Owner);
     }
 }

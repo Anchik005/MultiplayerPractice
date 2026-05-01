@@ -1,4 +1,4 @@
-using Unity.Netcode;
+using FishNet.Object;
 using UnityEngine;
 
 public class HealthPickup : NetworkBehaviour
@@ -16,7 +16,7 @@ public class HealthPickup : NetworkBehaviour
 
     private void OnTriggerEnter(Collider other)
     {
-        if (!IsServer)
+        if (!base.IsServerInitialized)
             return;
 
         PlayerNetwork player = other.GetComponent<PlayerNetwork>();
@@ -31,7 +31,6 @@ public class HealthPickup : NetworkBehaviour
 
         _manager?.OnPickedUp(_spawnPosition);
 
-        if (NetworkObject != null && NetworkObject.IsSpawned)
-            NetworkObject.Despawn(destroy: true);
+        ServerManager.Despawn(gameObject);
     }
 }

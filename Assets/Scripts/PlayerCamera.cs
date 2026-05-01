@@ -1,4 +1,4 @@
-using Unity.Netcode;
+using FishNet.Object;
 using UnityEngine;
 
 public class PlayerCamera : NetworkBehaviour
@@ -8,9 +8,13 @@ public class PlayerCamera : NetworkBehaviour
 
     private Camera _camera;
 
-    public override void OnNetworkSpawn()
+    public override void OnStartNetwork()
     {
-        if (!IsOwner)
+        base.OnStartNetwork();
+
+        // В OnStartNetwork в FishNet нельзя использовать base.IsOwner.
+        // Поэтому используем Owner.IsLocalClient.
+        if (!base.Owner.IsLocalClient)
         {
             enabled = false;
             return;

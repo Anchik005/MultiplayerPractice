@@ -1,5 +1,7 @@
 using System.Collections;
-using Unity.Netcode;
+using FishNet;
+using FishNet.Managing;
+using FishNet.Object;
 using UnityEngine;
 
 public class PickupManager : MonoBehaviour
@@ -8,33 +10,20 @@ public class PickupManager : MonoBehaviour
     [SerializeField] private Transform[] _spawnPoints;
     [SerializeField] private string _spawnPointTag = "PickupSpawnPoint";
     [SerializeField] private float _respawnDelay = 10f;
+
     private bool _spawnedInitialSet;
 
-    private void Start()
-    {
-        if (NetworkManager.Singleton == null)
-            return;
-
-        NetworkManager.Singleton.OnServerStarted += OnServerStarted;
-
-        if (NetworkManager.Singleton.IsServer)
-            TrySpawnInitialSet();
-    }
-
-    private void OnDestroy()
-    {
-        if (NetworkManager.Singleton != null)
-            NetworkManager.Singleton.OnServerStarted -= OnServerStarted;
-    }
-
-    private void OnServerStarted()
-    {
-        TrySpawnInitialSet();
-    }
-
-    private void TrySpawnInitialSet()
+    private void Update()
     {
         if (_spawnedInitialSet)
+            return;
+
+        NetworkManager networkManager = InstanceFinder.NetworkManager;
+
+        if (networkManager == null)
+            return;
+
+        if (!networkManager.IsServerStarted)
             return;
 
         _spawnedInitialSet = true;
@@ -46,6 +35,7 @@ public class PickupManager : MonoBehaviour
         if (_spawnPoints == null || _spawnPoints.Length == 0)
         {
             GameObject[] taggedPoints;
+
             try
             {
                 taggedPoints = GameObject.FindGameObjectsWithTag(_spawnPointTag);
@@ -57,6 +47,7 @@ public class PickupManager : MonoBehaviour
             }
 
             _spawnPoints = new Transform[taggedPoints.Length];
+
             for (int i = 0; i < taggedPoints.Length; i++)
                 _spawnPoints[i] = taggedPoints[i].transform;
         }
@@ -67,6 +58,7 @@ public class PickupManager : MonoBehaviour
         for (int i = 0; i < _spawnPoints.Length; i++)
         {
             Transform point = _spawnPoints[i];
+
             if (point == null)
                 continue;
 
@@ -90,6 +82,11 @@ public class PickupManager : MonoBehaviour
         if (_healthPickupPrefab == null)
             return;
 
+        NetworkManager networkManager = InstanceFinder.NetworkManager;
+
+        if (networkManager == null || !networkManager.IsServerStarted)
+            return;
+
         GameObject pickupObject = Instantiate(_healthPickupPrefab, position, Quaternion.identity);
 
         HealthPickup pickup = pickupObject.GetComponent<HealthPickup>();
@@ -97,7 +94,12 @@ public class PickupManager : MonoBehaviour
             pickup.Init(this);
 
         NetworkObject networkObject = pickupObject.GetComponent<NetworkObject>();
-        if (networkObject != null)
-            networkObject.Spawn();
+        if (networkObject == null)
+        {
+            Destroy(pickupObject);
+            return;
+        }
+
+        networkManager.ServerManager.Spawn(pickupObject);
     }
 }

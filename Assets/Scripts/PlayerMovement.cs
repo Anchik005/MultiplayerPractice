@@ -1,4 +1,5 @@
-using Unity.Netcode;
+using FishNet.Connection;
+using FishNet.Object;
 using UnityEngine;
 
 [RequireComponent(typeof(CharacterController))]
@@ -10,48 +11,64 @@ public class PlayerMovement : NetworkBehaviour
 
     private CharacterController _characterController;
     private PlayerNetwork _playerNetwork;
-    private Rigidbody _rigidbody;
     private float _verticalVelocity;
 
     private void Awake()
     {
         _characterController = GetComponent<CharacterController>();
         _playerNetwork = GetComponent<PlayerNetwork>();
-        _rigidbody = GetComponent<Rigidbody>();
-
-        // Player uses CharacterController for movement. Rigidbody physics should not tilt it.
-        if (_rigidbody != null)
-        {
-            _rigidbody.isKinematic = true;
-            _rigidbody.useGravity = false;
-            _rigidbody.constraints = RigidbodyConstraints.FreezeRotation;
-        }
     }
 
     private void Update()
     {
-        if (!IsOwner)
+        // Движение читает только локальный владелец игрока.
+        if (!base.IsOwner)
             return;
 
+        float horizontal = 0f;
+        float vertical = 0f;
+
+        // Используем KeyCode, чтобы не зависеть от настроек Input Manager.
+        if (Input.GetKey(KeyCode.A))
+            horizontal -= 1f;
+        if (Input.GetKey(KeyCode.D))
+            horizontal += 1f;
+        if (Input.GetKey(KeyCode.W))
+            vertical += 1f;
+        if (Input.GetKey(KeyCode.S))
+            vertical -= 1f;
+
+        // Отправляем ввод на сервер.
+        MoveServerRpc(horizontal, vertical);
+    }
+
+    [ServerRpc(RequireOwnership = false)]
+    private void MoveServerRpc(float horizontal, float vertical, NetworkConnection sender = null)
+    {
+        // Защита: двигать этот объект может только его владелец.
+        if (sender != base.Owner)
+            return;
+
+        // Мёртвый игрок не двигается.
         if (_playerNetwork != null && !_playerNetwork.IsAlive.Value)
         {
             _verticalVelocity = 0f;
             return;
         }
 
-        float horizontal = Input.GetAxisRaw("Horizontal");
-        float vertical = Input.GetAxisRaw("Vertical");
-
         Vector3 horizontalMove = new Vector3(horizontal, 0f, vertical);
+
         if (horizontalMove.sqrMagnitude > 1f)
             horizontalMove.Normalize();
 
+        // Поворачиваем игрока в сторону движения.
         if (horizontalMove.sqrMagnitude > 0f)
         {
             Quaternion targetRotation = Quaternion.LookRotation(horizontalMove, Vector3.up);
             transform.rotation = Quaternion.Euler(0f, targetRotation.eulerAngles.y, 0f);
         }
 
+        // Простая гравитация.
         if (_characterController.isGrounded && _verticalVelocity < 0f)
             _verticalVelocity = -1f;
 

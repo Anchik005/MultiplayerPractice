@@ -1,6 +1,5 @@
+using FishNet.Object;
 using TMPro;
-using Unity.Collections;
-using Unity.Netcode;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -8,11 +7,13 @@ public class PlayerView : NetworkBehaviour
 {
     [SerializeField] private PlayerNetwork _playerNetwork;
     [SerializeField] private PlayerCombat _playerCombat;
+
     [SerializeField] private TMP_Text _nicknameText;
     [SerializeField] private TMP_Text _hpText;
     [SerializeField] private TMP_Text _ammoText;
     [SerializeField] private TMP_Text _stateText;
     [SerializeField] private Image _hpBar;
+
     [SerializeField] private int _maxHp = 100;
 
     private void Awake()
@@ -24,59 +25,63 @@ public class PlayerView : NetworkBehaviour
             _playerCombat = GetComponent<PlayerCombat>();
     }
 
-    public override void OnNetworkSpawn()
+    public override void OnStartNetwork()
     {
+        base.OnStartNetwork();
+
         if (_playerNetwork == null)
         {
             Debug.LogError($"PlayerNetwork not found on object {gameObject.name}");
             return;
         }
 
-        _playerNetwork.Nickname.OnValueChanged += OnNicknameChanged;
-        _playerNetwork.HP.OnValueChanged += OnHpChanged;
-        _playerNetwork.IsAlive.OnValueChanged += OnIsAliveChanged;
-        _playerNetwork.RespawnSecondsLeft.OnValueChanged += OnRespawnSecondsChanged;
+        _playerNetwork.NicknameChanged += OnNicknameChanged;
+        _playerNetwork.HpChanged += OnHpChanged;
+        _playerNetwork.AliveChanged += OnAliveChanged;
+        _playerNetwork.RespawnSecondsChanged += OnRespawnSecondsChanged;
 
         if (_playerCombat != null)
-            _playerCombat.Ammo.OnValueChanged += OnAmmoChanged;
+            _playerCombat.AmmoChanged += OnAmmoChanged;
 
-        OnNicknameChanged(default, _playerNetwork.Nickname.Value);
-        OnHpChanged(0, _playerNetwork.HP.Value);
-        OnIsAliveChanged(!_playerNetwork.IsAlive.Value, _playerNetwork.IsAlive.Value);
-        OnRespawnSecondsChanged(0, _playerNetwork.RespawnSecondsLeft.Value);
+        OnNicknameChanged(_playerNetwork.Nickname.Value);
+        OnHpChanged(_playerNetwork.HP.Value);
+        OnAliveChanged(_playerNetwork.IsAlive.Value);
+        OnRespawnSecondsChanged(_playerNetwork.RespawnSecondsLeft.Value);
 
         if (_playerCombat != null)
-            OnAmmoChanged(0, _playerCombat.Ammo.Value);
+            OnAmmoChanged(_playerCombat.Ammo.Value);
     }
 
-    public override void OnNetworkDespawn()
+    public override void OnStopNetwork()
     {
-        if (_playerNetwork == null)
-            return;
+        base.OnStopNetwork();
 
-        _playerNetwork.Nickname.OnValueChanged -= OnNicknameChanged;
-        _playerNetwork.HP.OnValueChanged -= OnHpChanged;
-        _playerNetwork.IsAlive.OnValueChanged -= OnIsAliveChanged;
-        _playerNetwork.RespawnSecondsLeft.OnValueChanged -= OnRespawnSecondsChanged;
+        if (_playerNetwork != null)
+        {
+            _playerNetwork.NicknameChanged -= OnNicknameChanged;
+            _playerNetwork.HpChanged -= OnHpChanged;
+            _playerNetwork.AliveChanged -= OnAliveChanged;
+            _playerNetwork.RespawnSecondsChanged -= OnRespawnSecondsChanged;
+        }
 
         if (_playerCombat != null)
-            _playerCombat.Ammo.OnValueChanged -= OnAmmoChanged;
+            _playerCombat.AmmoChanged -= OnAmmoChanged;
     }
 
-    private void OnNicknameChanged(FixedString32Bytes oldValue, FixedString32Bytes newValue)
+    private void OnNicknameChanged(string value)
     {
         if (_nicknameText != null)
-            _nicknameText.text = newValue.ToString();
+            _nicknameText.text = value;
     }
 
-    private void OnHpChanged(int oldValue, int newValue)
+    private void OnHpChanged(int value)
     {
         if (_hpText != null)
-            _hpText.text = $"HP: {newValue}/{_maxHp}";
+            _hpText.text = $"HP: {value}/{_maxHp}";
 
         if (_hpBar != null)
         {
-            float fillAmount = Mathf.Clamp01((float)newValue / _maxHp);
+            float fillAmount = Mathf.Clamp01((float)value / _maxHp);
             _hpBar.fillAmount = fillAmount;
 
             if (fillAmount > 0.6f)
@@ -88,18 +93,18 @@ public class PlayerView : NetworkBehaviour
         }
     }
 
-    private void OnAmmoChanged(int oldValue, int newValue)
+    private void OnAmmoChanged(int value)
     {
         if (_ammoText != null)
-            _ammoText.text = $"Ammo: {newValue}";
+            _ammoText.text = $"Ammo: {value}";
     }
 
-    private void OnIsAliveChanged(bool oldValue, bool newValue)
+    private void OnAliveChanged(bool value)
     {
         UpdateRespawnText();
     }
 
-    private void OnRespawnSecondsChanged(int oldValue, int newValue)
+    private void OnRespawnSecondsChanged(int value)
     {
         UpdateRespawnText();
     }
@@ -109,7 +114,7 @@ public class PlayerView : NetworkBehaviour
         if (_stateText == null || _playerNetwork == null)
             return;
 
-        if (_playerNetwork.IsAlive.Value || !IsOwner)
+        if (_playerNetwork.IsAlive.Value || !base.IsOwner)
         {
             _stateText.text = string.Empty;
             return;

@@ -1,10 +1,10 @@
-using Unity.Netcode;
+using FishNet.Object;
 using UnityEngine;
 
 public class Projectile : NetworkBehaviour
 {
     [SerializeField] private float _speed = 18f;
-    [SerializeField] private int _damage = 20;
+    [SerializeField] private int _damage = 40;
     [SerializeField] private float _lifeTime = 4f;
 
     private float _aliveTime;
@@ -13,29 +13,29 @@ public class Projectile : NetworkBehaviour
     {
         transform.Translate(Vector3.forward * (_speed * Time.deltaTime));
 
-        if (!IsServer)
+        if (!base.IsServerInitialized)
             return;
 
         _aliveTime += Time.deltaTime;
-        if (_aliveTime >= _lifeTime && NetworkObject != null && NetworkObject.IsSpawned)
-            NetworkObject.Despawn(destroy: true);
+
+        if (_aliveTime >= _lifeTime)
+            ServerManager.Despawn(gameObject);
     }
 
     private void OnTriggerEnter(Collider other)
     {
-        if (!IsServer)
+        if (!base.IsServerInitialized)
             return;
 
         PlayerNetwork targetPlayer = other.GetComponent<PlayerNetwork>();
         if (targetPlayer == null)
             return;
 
-        if (targetPlayer.OwnerClientId == OwnerClientId)
+        if (targetPlayer.OwnerId == OwnerId)
             return;
 
         targetPlayer.ApplyDamage(_damage);
 
-        if (NetworkObject != null && NetworkObject.IsSpawned)
-            NetworkObject.Despawn(destroy: true);
+        ServerManager.Despawn(gameObject);
     }
 }

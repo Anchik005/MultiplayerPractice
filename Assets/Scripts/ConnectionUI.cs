@@ -1,5 +1,5 @@
+using FishNet;
 using TMPro;
-using Unity.Netcode;
 using UnityEngine;
 
 public class ConnectionUI : MonoBehaviour
@@ -13,42 +13,33 @@ public class ConnectionUI : MonoBehaviour
     {
         SaveNickname();
 
-        if (NetworkManager.Singleton == null)
+        if (InstanceFinder.NetworkManager == null)
         {
-            Debug.LogError("NetworkManager.Singleton не найден.");
+            Debug.LogError("FishNet NetworkManager не найден.");
             return;
         }
 
-        bool started = NetworkManager.Singleton.StartHost();
-        if (started)
-        {
-            DisableMenu();
-        }
-        else
-        {
-            Debug.LogError("Не удалось запустить Host.");
-        }
+        // Host = Server + Client.
+        InstanceFinder.ServerManager.StartConnection();
+        InstanceFinder.ClientManager.StartConnection();
+
+        DisableMenu();
     }
 
     public void StartAsClient()
     {
         SaveNickname();
 
-        if (NetworkManager.Singleton == null)
+        if (InstanceFinder.NetworkManager == null)
         {
-            Debug.LogError("NetworkManager.Singleton не найден.");
+            Debug.LogError("FishNet NetworkManager не найден.");
             return;
         }
 
-        bool started = NetworkManager.Singleton.StartClient();
-        if (started)
-        {
-            DisableMenu();
-        }
-        else
-        {
-            Debug.LogError("Не удалось запустить Client.");
-        }
+        // Client подключается к уже запущенному серверу/хосту.
+        InstanceFinder.ClientManager.StartConnection();
+
+        DisableMenu();
     }
 
     private void SaveNickname()
