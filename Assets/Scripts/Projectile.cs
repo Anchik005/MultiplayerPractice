@@ -28,13 +28,24 @@ public class Projectile : NetworkBehaviour
             return;
 
         PlayerNetwork targetPlayer = other.GetComponent<PlayerNetwork>();
+
         if (targetPlayer == null)
             return;
 
         if (targetPlayer.OwnerId == OwnerId)
             return;
 
-        targetPlayer.ApplyDamage(_damage);
+        bool wasAlive = targetPlayer.IsAlive.Value;
+
+        bool damaged = targetPlayer.ApplyDamage(_damage);
+
+        if (damaged && wasAlive && targetPlayer.HP.Value <= 0)
+        {
+            PlayerNetwork shooter = Owner?.FirstObject?.GetComponent<PlayerNetwork>();
+
+            if (shooter != null)
+                shooter.AddScore(1);
+        }
 
         ServerManager.Despawn(gameObject);
     }

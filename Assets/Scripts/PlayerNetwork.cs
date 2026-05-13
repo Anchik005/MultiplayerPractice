@@ -8,23 +8,17 @@ public class PlayerNetwork : NetworkBehaviour
 {
     public const int MaxHp = 100;
 
-    // Сетевой ник игрока.
     public readonly SyncVar<string> Nickname = new SyncVar<string>("Player");
-
-    // Сетевое здоровье игрока.
     public readonly SyncVar<int> HP = new SyncVar<int>(MaxHp);
-
-    // Сетевое состояние: жив / мёртв.
     public readonly SyncVar<bool> IsAlive = new SyncVar<bool>(true);
-
-    // Сетевой таймер до респавна.
     public readonly SyncVar<int> RespawnSecondsLeft = new SyncVar<int>(0);
+    public readonly SyncVar<int> Score = new SyncVar<int>(0);
 
-    // События для PlayerView, чтобы UI обновлялся при изменениях.
     public event Action<string> NicknameChanged;
     public event Action<int> HpChanged;
     public event Action<bool> AliveChanged;
     public event Action<int> RespawnSecondsChanged;
+    public event Action<int> ScoreChanged;
 
     [SerializeField] private float _respawnDelay = 3f;
     [SerializeField] private string _respawnPointTag = "RespawnPoint";
@@ -43,6 +37,7 @@ public class PlayerNetwork : NetworkBehaviour
         HP.OnChange += OnHpChanged;
         IsAlive.OnChange += OnIsAliveChanged;
         RespawnSecondsLeft.OnChange += OnRespawnSecondsChanged;
+        Score.OnChange += OnScoreChanged;
     }
 
     private void OnDestroy()
@@ -51,13 +46,13 @@ public class PlayerNetwork : NetworkBehaviour
         HP.OnChange -= OnHpChanged;
         IsAlive.OnChange -= OnIsAliveChanged;
         RespawnSecondsLeft.OnChange -= OnRespawnSecondsChanged;
+        Score.OnChange -= OnScoreChanged;
     }
 
     public override void OnStartNetwork()
     {
         base.OnStartNetwork();
 
-        // Начальные значения задаёт только сервер.
         if (base.IsServerInitialized)
         {
             RespawnSecondsLeft.Value = 0;
@@ -68,24 +63,21 @@ public class PlayerNetwork : NetworkBehaviour
             IsAlive.Value = true;
         }
 
-        // Первичное обновление визуала и UI.
         RefreshVisuals(IsAlive.Value);
 
         NicknameChanged?.Invoke(Nickname.Value);
         HpChanged?.Invoke(HP.Value);
         AliveChanged?.Invoke(IsAlive.Value);
         RespawnSecondsChanged?.Invoke(RespawnSecondsLeft.Value);
+        ScoreChanged?.Invoke(Score.Value);
     }
 
     public override void OnStartClient()
     {
         base.OnStartClient();
 
-        // Только локальный владелец отправляет свой ник на сервер.
         if (base.Owner.IsLocalClient)
-        {
             SubmitNicknameServerRpc(ConnectionUI.PlayerNickname);
-        }
     }
 
     public override void OnStopNetwork()
@@ -121,7 +113,6 @@ public class PlayerNetwork : NetworkBehaviour
     {
         HpChanged?.Invoke(newValue);
 
-        // Смерть обрабатывает только сервер.
         if (!base.IsServerInitialized)
             return;
 
@@ -141,8 +132,6 @@ public class PlayerNetwork : NetworkBehaviour
         RefreshVisuals(newValue);
         AliveChanged?.Invoke(newValue);
 
-        // Сервер дополнительно рассылает всем клиентам команду
-        // показать или скрыть визуал игрока.
         if (base.IsServerInitialized)
             SetVisualsObserversRpc(newValue);
     }
@@ -150,6 +139,11 @@ public class PlayerNetwork : NetworkBehaviour
     private void OnRespawnSecondsChanged(int oldValue, int newValue, bool asServer)
     {
         RespawnSecondsChanged?.Invoke(newValue);
+    }
+
+    private void OnScoreChanged(int oldValue, int newValue, bool asServer)
+    {
+        ScoreChanged?.Invoke(newValue);
     }
 
     [ObserversRpc(BufferLast = true)]
@@ -160,7 +154,6 @@ public class PlayerNetwork : NetworkBehaviour
 
     private void RefreshVisuals(bool visible)
     {
-        // Если вручную указаны части модели — скрываем/показываем только их.
         if (_visualRoots != null && _visualRoots.Length > 0)
         {
             for (int i = 0; i < _visualRoots.Length; i++)
@@ -179,7 +172,6 @@ public class PlayerNetwork : NetworkBehaviour
             return;
         }
 
-        // Если Visual Roots не заполнен, скрываем/показываем все Renderer внутри игрока.
         if (_cachedRenderers == null)
             return;
 
@@ -224,7 +216,6 @@ public class PlayerNetwork : NetworkBehaviour
             {
                 CharacterController cc = GetComponent<CharacterController>();
 
-                // CharacterController лучше отключать на момент телепорта.
                 if (cc != null)
                     cc.enabled = false;
 
@@ -240,7 +231,6 @@ public class PlayerNetwork : NetworkBehaviour
         IsAlive.Value = true;
         RespawnSecondsLeft.Value = 0;
 
-        // Дополнительно явно включаем визуал у сервера и всех клиентов.
         RefreshVisuals(true);
         SetVisualsObserversRpc(true);
 
@@ -249,7 +239,6 @@ public class PlayerNetwork : NetworkBehaviour
 
     public bool ApplyDamage(int amount)
     {
-        // Урон может применять только сервер.
         if (!base.IsServerInitialized)
             return false;
 
@@ -262,7 +251,6 @@ public class PlayerNetwork : NetworkBehaviour
 
     public bool Heal(int amount)
     {
-        // Лечение может применять только сервер.
         if (!base.IsServerInitialized)
             return false;
 
@@ -271,5 +259,33 @@ public class PlayerNetwork : NetworkBehaviour
 
         HP.Value = Mathf.Min(MaxHp, HP.Value + amount);
         return true;
+    }
+
+    public void AddScore(int amount)
+    {
+        if (!base.IsServerInitialized)
+            return;
+
+        Score.Value += amount;
+    }
+
+    public void ResetForNewRound()
+    {
+        if (!base.IsServerInitialized)
+            return;
+
+        if (_respawnRoutine != null)
+        {
+            StopCoroutine(_respawnRoutine);
+            _respawnRoutine = null;
+        }
+
+        HP.Value = MaxHp;
+        IsAlive.Value = true;
+        RespawnSecondsLeft.Value = 0;
+        Score.Value = 0;
+
+        RefreshVisuals(true);
+        SetVisualsObserversRpc(true);
     }
 }
