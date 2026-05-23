@@ -13,7 +13,6 @@ public class PlayerCamera : NetworkBehaviour
         base.OnStartNetwork();
 
         // В OnStartNetwork в FishNet нельзя использовать base.IsOwner.
-        // Поэтому используем Owner.IsLocalClient.
         if (!base.Owner.IsLocalClient)
         {
             enabled = false;

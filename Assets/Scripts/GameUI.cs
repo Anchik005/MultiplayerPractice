@@ -1,3 +1,4 @@
+using FishNet;
 using TMPro;
 using UnityEngine;
 
@@ -15,13 +16,27 @@ public class GameUI : MonoBehaviour
 
     [SerializeField] private int _requiredPlayers = 2;
 
+    private void Start()
+    {
+        HideAllPanels();
+    }
+
     private void Update()
     {
+        if (!IsClientConnected())
+        {
+            HideAllPanels();
+            return;
+        }
+
         if (_gameManager == null)
             _gameManager = FindObjectOfType<GameManager>();
 
         if (_gameManager == null)
+        {
+            HideAllPanels();
             return;
+        }
 
         GameManager.GameState state = _gameManager.CurrentState.Value;
 
@@ -51,6 +66,26 @@ public class GameUI : MonoBehaviour
         {
             _resultsText.text = BuildResultsText();
         }
+    }
+
+    private bool IsClientConnected()
+    {
+        if (InstanceFinder.NetworkManager == null)
+            return false;
+
+        return InstanceFinder.NetworkManager.IsClientStarted;
+    }
+
+    private void HideAllPanels()
+    {
+        if (_lobbyPanel != null)
+            _lobbyPanel.SetActive(false);
+
+        if (_gameHudPanel != null)
+            _gameHudPanel.SetActive(false);
+
+        if (_resultsPanel != null)
+            _resultsPanel.SetActive(false);
     }
 
     private string BuildResultsText()

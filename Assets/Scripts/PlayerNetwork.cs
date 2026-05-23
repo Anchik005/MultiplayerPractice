@@ -152,6 +152,63 @@ public class PlayerNetwork : NetworkBehaviour
         RefreshVisuals(visible);
     }
 
+    [ObserversRpc(BufferLast = true)]
+    private void TeleportObserversRpc(Vector3 position, Quaternion rotation)
+    {
+        TeleportLocal(position, rotation);
+    }
+
+    private void TeleportLocal(Vector3 position, Quaternion rotation)
+    {
+        PlayerMovementPredicted predictedMovement = GetComponent<PlayerMovementPredicted>();
+
+        if (predictedMovement != null)
+        {
+            predictedMovement.ForceTeleport(position, rotation);
+            return;
+        }
+
+        CharacterController cc = GetComponent<CharacterController>();
+
+        if (cc != null)
+            cc.enabled = false;
+
+        transform.position = position;
+        transform.rotation = rotation;
+
+        if (cc != null)
+            cc.enabled = true;
+    }
+
+    private void TeleportToRandomRespawnPoint()
+    {
+        GameObject[] respawnPoints = null;
+
+        try
+        {
+            respawnPoints = GameObject.FindGameObjectsWithTag(_respawnPointTag);
+        }
+        catch (UnityException)
+        {
+            Debug.LogWarning($"Tag '{_respawnPointTag}' is not defined. Add it in Tags and Layers.");
+        }
+
+        if (respawnPoints == null || respawnPoints.Length == 0)
+            return;
+
+        int randomIndex = UnityEngine.Random.Range(0, respawnPoints.Length);
+        GameObject selectedPoint = respawnPoints[randomIndex];
+
+        if (selectedPoint == null)
+            return;
+
+        Vector3 respawnPosition = selectedPoint.transform.position;
+        Quaternion respawnRotation = selectedPoint.transform.rotation;
+
+        TeleportLocal(respawnPosition, respawnRotation);
+        TeleportObserversRpc(respawnPosition, respawnRotation);
+    }
+
     private void RefreshVisuals(bool visible)
     {
         if (_visualRoots != null && _visualRoots.Length > 0)
@@ -196,36 +253,7 @@ public class PlayerNetwork : NetworkBehaviour
             remainingTime -= waitTime;
         }
 
-        GameObject[] respawnPoints = null;
-
-        try
-        {
-            respawnPoints = GameObject.FindGameObjectsWithTag(_respawnPointTag);
-        }
-        catch (UnityException)
-        {
-            Debug.LogWarning($"Tag '{_respawnPointTag}' is not defined. Add it in Tags and Layers.");
-        }
-
-        if (respawnPoints != null && respawnPoints.Length > 0)
-        {
-            int randomIndex = UnityEngine.Random.Range(0, respawnPoints.Length);
-            GameObject selectedPoint = respawnPoints[randomIndex];
-
-            if (selectedPoint != null)
-            {
-                CharacterController cc = GetComponent<CharacterController>();
-
-                if (cc != null)
-                    cc.enabled = false;
-
-                transform.position = selectedPoint.transform.position;
-                transform.rotation = selectedPoint.transform.rotation;
-
-                if (cc != null)
-                    cc.enabled = true;
-            }
-        }
+        TeleportToRandomRespawnPoint();
 
         HP.Value = MaxHp;
         IsAlive.Value = true;
@@ -279,6 +307,8 @@ public class PlayerNetwork : NetworkBehaviour
             StopCoroutine(_respawnRoutine);
             _respawnRoutine = null;
         }
+
+        TeleportToRandomRespawnPoint();
 
         HP.Value = MaxHp;
         IsAlive.Value = true;

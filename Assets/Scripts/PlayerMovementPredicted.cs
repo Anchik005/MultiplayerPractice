@@ -46,7 +46,6 @@ public class PlayerMovementPredicted : NetworkBehaviour
     {
         MoveData moveData = default;
 
-        // Ввод собирает только владелец объекта.
         if (base.IsOwner)
         {
             moveData = new MoveData
@@ -56,16 +55,11 @@ public class PlayerMovementPredicted : NetworkBehaviour
             };
         }
 
-        // Этот вызов нужен и на клиенте, и на сервере:
-        // владелец предсказывает движение, сервер получает и проверяет,
-        // наблюдатели получают итоговое состояние.
         Move(moveData);
     }
 
     private void OnPostTick()
     {
-        // Reconcile нужно создавать после симуляции тика,
-        // чтобы сервер отправлял клиенту уже итоговую позицию.
         if (base.IsServerInitialized)
             CreateReconcile();
     }
@@ -88,8 +82,6 @@ public class PlayerMovementPredicted : NetworkBehaviour
         ReplicateState state = ReplicateState.Invalid,
         Channel channel = Channel.Unreliable)
     {
-        // Жив ли игрок — проверяем не через входные данные,
-        // а через сетевое состояние PlayerNetwork.
         if (_playerNetwork != null && !_playerNetwork.IsAlive.Value)
         {
             _verticalVelocity = 0f;
@@ -133,6 +125,21 @@ public class PlayerMovementPredicted : NetworkBehaviour
         transform.position = reconcileData.Position;
         transform.rotation = reconcileData.Rotation;
         _verticalVelocity = reconcileData.VerticalVelocity;
+
+        if (wasEnabled)
+            _characterController.enabled = true;
+    }
+
+    public void ForceTeleport(Vector3 position, Quaternion rotation)
+    {
+        bool wasEnabled = _characterController.enabled;
+
+        if (wasEnabled)
+            _characterController.enabled = false;
+
+        transform.position = position;
+        transform.rotation = rotation;
+        _verticalVelocity = 0f;
 
         if (wasEnabled)
             _characterController.enabled = true;
